@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+dist/
+release/
+tmp/
+*.dmg
+*.pkg
+DerivedData/
+.swiftpm/
+AppBundle/AppIcon.iconset/
