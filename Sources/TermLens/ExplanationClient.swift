@@ -44,7 +44,6 @@ enum ExplanationClient {
                     content: userPrompt(for: capture, retrievedKnowledge: retrievedKnowledge)
                 )
             ],
-            temperature: 0.1,
             maxTokens: 520,
             stream: isOfficialDeepSeek,
             thinking: isOfficialDeepSeek ? ThinkingConfiguration(type: "disabled") : nil,
@@ -274,14 +273,13 @@ enum ExplanationClient {
 private struct ChatRequest: Encodable {
     let model: String
     let messages: [ChatMessage]
-    let temperature: Double
     let maxTokens: Int
     let stream: Bool
     let thinking: ThinkingConfiguration?
     let responseFormat: ResponseFormat?
 
     enum CodingKeys: String, CodingKey {
-        case model, messages, temperature, stream, thinking
+        case model, messages, stream, thinking
         case maxTokens = "max_tokens"
         case responseFormat = "response_format"
     }
