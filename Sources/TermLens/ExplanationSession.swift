@@ -18,6 +18,9 @@ final class ExplanationSession: ObservableObject {
     @Published private(set) var savePassageCandidates: [IndexedNote] = []
     @Published var showingSavePassageSheet = false
     @Published private(set) var passageSaveState: SaveState = .idle
+    /// 本地知识库增强阶段：第一版通用解释显示后，若后台 RAG 命中高相关笔记，
+    /// 会重新生成一版带本地知识的解释并覆盖。该标志用于在 UI 上提示用户。
+    @Published private(set) var didEnhanceWithLocalKnowledge = false
 
     private let settings: SettingsStore
     private var explanationTask: Task<Void, Never>?
@@ -42,7 +45,8 @@ final class ExplanationSession: ObservableObject {
         passageSaveState = .idle
         savePassageCandidates = []
         showingSavePassageSheet = false
-        phaseText = "正在检索本地知识库…"
+        didEnhanceWithLocalKnowledge = false
+        phaseText = "正在快速解释…"
         retrievalCount = 0
         elapsedText = ""
         copied = false
@@ -60,13 +64,13 @@ final class ExplanationSession: ObservableObject {
         explanationTask = Task { [weak self] in
             let startedAt = Date()
             do {
+                // 缓存命中：直接展示完整版（已含本地知识），并重建快照供后续操作。
                 if let cached = await ExplanationCache.shared.value(for: cacheKey) {
                     guard !Task.isCancelled else { return }
                     self?.explanation = cached
                     self?.elapsedText = "缓存命中"
                     self?.isComplete = true
                     self?.loadState = .loaded
-                    // 缓存命中时也要重建本地知识库快照，供术语深入与整段保存使用。
                     let snapshot = await KnowledgeRetriever.shared.retrieve(
                         selectedText: capture.text,
                         surroundingText: capture.surroundingText,
@@ -77,21 +81,14 @@ final class ExplanationSession: ObservableObject {
                     return
                 }
 
-                let retrieved = await KnowledgeRetriever.shared.retrieve(
-                    selectedText: capture.text,
-                    surroundingText: capture.surroundingText,
-                    vaultPath: vaultPath
-                )
-                guard !Task.isCancelled else { return }
-                self?.retrievalCount = retrieved.count
-                self?.retrievedKnowledgeSnapshot = retrieved
+                // 阶段一：不等待 RAG，立刻请求一版通用解释（不注入本地知识），
+                // 让用户尽快看到结果。RAG 在后台并行进行。
                 self?.phaseText = "正在快速解释…"
-
-                let value = try await ExplanationClient.explain(
+                let firstValue = try await ExplanationClient.explain(
                     capture: capture,
                     provider: provider,
                     apiKey: key,
-                    retrievedKnowledge: retrieved,
+                    retrievedKnowledge: [],
                     onPartial: { [weak self] partial in
                         Task { @MainActor in
                             guard let self, !Task.isCancelled else { return }
@@ -101,11 +98,52 @@ final class ExplanationSession: ObservableObject {
                     }
                 )
                 guard !Task.isCancelled else { return }
-                await ExplanationCache.shared.insert(value, for: cacheKey)
-                self?.explanation = value
+                self?.explanation = firstValue
                 self?.elapsedText = String(format: "%.1f 秒", Date().timeIntervalSince(startedAt))
                 self?.isComplete = true
                 self?.loadState = .loaded
+
+                // 阶段二：后台检索本地知识库。仅当命中高相关笔记时，才重新生成
+                // 一版带本地知识的解释并覆盖，避免无意义的二次调用。
+                self?.phaseText = "正在检索本地知识库…"
+                let retrieved = await KnowledgeRetriever.shared.retrieve(
+                    selectedText: capture.text,
+                    surroundingText: capture.surroundingText,
+                    vaultPath: vaultPath
+                )
+                guard !Task.isCancelled else { return }
+                self?.retrievalCount = retrieved.count
+                self?.retrievedKnowledgeSnapshot = retrieved
+
+                let highRelevance = retrieved.filter { $0.score >= 0.35 }
+                guard !Task.isCancelled, !highRelevance.isEmpty else {
+                    // 没有高相关命中，把第一版写缓存即可。
+                    await ExplanationCache.shared.insert(firstValue, for: cacheKey)
+                    self?.phaseText = ""
+                    return
+                }
+
+                // 命中：重新生成一版注入本地知识的解释。
+                self?.phaseText = "已结合本地知识库 \(highRelevance.count) 条，正在更新…"
+                let enhanced = try await ExplanationClient.explain(
+                    capture: capture,
+                    provider: provider,
+                    apiKey: key,
+                    retrievedKnowledge: highRelevance,
+                    onPartial: { [weak self] partial in
+                        Task { @MainActor in
+                            guard let self, !Task.isCancelled else { return }
+                            // 流式覆盖期间保留 isComplete，loadState 用 streaming 提示更新中。
+                            self.explanation = partial
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                self?.explanation = enhanced
+                self?.didEnhanceWithLocalKnowledge = true
+                self?.elapsedText = String(format: "%.1f 秒 · 已结合本地知识库", Date().timeIntervalSince(startedAt))
+                await ExplanationCache.shared.insert(enhanced, for: cacheKey)
+                self?.phaseText = ""
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.loadState = .failed(error.localizedDescription)

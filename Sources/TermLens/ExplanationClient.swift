@@ -350,11 +350,86 @@ enum ExplanationClient {
         return URL(string: trimmed + "/chat/completions")
     }
 
+    /// 从模型输出中抽取第一个完整、平衡且合法的 JSON 对象。
+    ///
+    /// 旧实现用 `firstIndex("{") ... lastIndex("}")` 抽取，在两种典型情况下会失败：
+    /// 1. 模型在 JSON 前后附了说明文字，说明里出现 `{` 或 `}`；
+    /// 2. JSON 包在 ``` 代码块里且后面还有解释，或被 ``` 包裹前后还多了一层 ``` 标记。
+    ///
+    /// 这里改为基于字符串扫描的括号配平算法：枚举每一个配平的 `{...}` 候选，
+    /// 返回第一个能被 `JSONSerialization` 解析通过的。
     static func extractJSONObject(from text: String) -> Data? {
-        guard let start = text.firstIndex(of: "{"),
-              let end = text.lastIndex(of: "}"),
-              start <= end else { return nil }
-        return String(text[start...end]).data(using: .utf8)
+        // 优先从代码块里取候选（模型常用 ```json 包裹）。
+        if let fenced = fencedJSONBlock(in: text),
+           let data = fenced.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data, options: [])) != nil {
+            return data
+        }
+        // 再扫描全文里所有配平的 {...} 候选，挑第一个合法的。
+        for candidate in balancedCandidates(in: text) {
+            if let data = candidate.data(using: .utf8),
+               (try? JSONSerialization.jsonObject(with: data, options: [])) != nil {
+                return data
+            }
+        }
+        return nil
+    }
+
+    /// 枚举文本中所有花括号配平的子串，按出现顺序返回。
+    /// 内部维护字符串/转义状态，保证字符串里的 `{` `}` 不影响深度计数。
+    private static func balancedCandidates(in text: String) -> [String] {
+        let characters = Array(text)
+        var candidates: [String] = []
+        var depth = 0
+        var inString = false
+        var escape = false
+        var startIndex = -1
+
+        for i in 0..<characters.count {
+            let ch = characters[i]
+            if inString {
+                if escape {
+                    escape = false
+                } else if ch == "\\" {
+                    escape = true
+                } else if ch == "\"" {
+                    inString = false
+                }
+                continue
+            }
+            switch ch {
+            case "\"":
+                inString = true
+            case "{":
+                if depth == 0 { startIndex = i }
+                depth += 1
+            case "}":
+                if depth > 0 {
+                    depth -= 1
+                    if depth == 0, startIndex >= 0 {
+                        candidates.append(String(characters[startIndex...i]))
+                        startIndex = -1
+                    }
+                }
+            default:
+                break
+            }
+        }
+        return candidates
+    }
+
+    /// 抽取 ```json ... ``` 或 ``` ... ``` 代码块里的内容，
+    /// 再找第一个配平的 JSON 候选。覆盖模型把结果包进代码块的情况。
+    private static func fencedJSONBlock(in text: String) -> String? {
+        let pattern = "```(?:json)?\\s*([\\s\\S]*?)```"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              match.numberOfRanges > 1,
+              let range = Range(match.range(at: 1), in: text) else {
+            return nil
+        }
+        let block = String(text[range])
+        return balancedCandidates(in: block).first
     }
 
     static func cacheKey(for capture: SelectionCapture, provider: ProviderConfiguration) -> String {

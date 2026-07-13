@@ -53,6 +53,30 @@ enum SelfTest {
             throw SelfTestError.failed("JSON extraction")
         }
         try expect(object["title"] == "ARR", "JSON content")
+
+        // JSON 后面跟着含花括号的解释文字，旧实现会把最后一个 } 算进来 → 解析失败。
+        let trailingText = "{\"title\":\"FAU\",\"oneLine\":\"光纤阵列\"}\n\n补充说明：上述结构 { key: value } 仅供参考。"
+        guard let trailingData = ExplanationClient.extractJSONObject(from: trailingText),
+              let trailingObject = try? JSONSerialization.jsonObject(with: trailingData) as? [String: String] else {
+            throw SelfTestError.failed("JSON extraction with trailing braces")
+        }
+        try expect(trailingObject["title"] == "FAU", "JSON extraction ignores trailing braces")
+
+        // JSON 前面有解释文字，里面也带花括号。
+        let leadingText = "好的，这是 JSON：{ ... } 请看：\n{\"title\":\"MRR\",\"oneLine\":\"月度经常性收入\"}"
+        guard let leadingData = ExplanationClient.extractJSONObject(from: leadingText),
+              let leadingObject = try? JSONSerialization.jsonObject(with: leadingData) as? [String: String] else {
+            throw SelfTestError.failed("JSON extraction with leading braces")
+        }
+        try expect(leadingObject["title"] == "MRR", "JSON extraction skips leading braces")
+
+        // JSON 字符串值里包含花括号，配平算法必须正确处理字符串边界。
+        let stringWithBraces = "{\"title\":\"模板\",\"definition\":\"格式是 {name}/{value} 这种\"}"
+        guard let bracesData = ExplanationClient.extractJSONObject(from: stringWithBraces),
+              let bracesObject = try? JSONSerialization.jsonObject(with: bracesData) as? [String: String] else {
+            throw SelfTestError.failed("JSON extraction with braces inside string")
+        }
+        try expect(bracesObject["title"] == "模板", "JSON extraction respects string boundaries")
         let partial = ExplanationClient.partialExplanation(
             from: "{\"title\":\"FAU 光纤阵列\",\"oneLine\":\"精密光纤耦合部件\",\"definition\":\"",
             mode: .term,

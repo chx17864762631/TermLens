@@ -466,10 +466,16 @@ struct ExplanationView: View {
     }
 
     private var resultMetadata: String {
+        // 后台正在检索/增强时优先提示阶段状态，避免和 elapsedText 互相覆盖。
+        if !session.phaseText.isEmpty {
+            return session.phaseText
+        }
         if session.loadState == .streaming { return "已显示首段 · 正在补充完整解释…" }
         var parts: [String] = []
         if !session.elapsedText.isEmpty { parts.append(session.elapsedText) }
-        if session.retrievalCount > 0 { parts.append("参考本地知识库 \(session.retrievalCount) 条") }
+        if session.retrievalCount > 0 && !session.didEnhanceWithLocalKnowledge {
+            parts.append("参考本地知识库 \(session.retrievalCount) 条")
+        }
         return parts.isEmpty ? "保存前会先检索重复词条" : parts.joined(separator: " · ")
     }
 
