@@ -27,9 +27,11 @@ struct ExplanationView: View {
     @ObservedObject var session: ExplanationSession
     let onClose: () -> Void
     let onRelatedConcept: (String) -> Void
+    var onSavePassage: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
+            translationBar
             header
             Divider().overlay(TermLensTheme.hairline)
             content
@@ -39,6 +41,39 @@ struct ExplanationView: View {
         .frame(width: 430, height: 500)
         .background(TermLensTheme.panel)
         .foregroundStyle(TermLensTheme.ink)
+    }
+
+    @ViewBuilder
+    private var translationBar: some View {
+        if let explanation = session.explanation, !explanation.translation.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "character.book.closed")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(TermLensTheme.accent)
+                    Text("译文")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundStyle(TermLensTheme.accent)
+                    Spacer(minLength: 0)
+                }
+                Text(explanation.translation)
+                    .font(.system(size: 12))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(TermLensTheme.accentSoft)
+            .overlay(
+                Rectangle()
+                    .fill(TermLensTheme.accent.opacity(0.25))
+                    .frame(height: 0.5),
+                alignment: .bottom
+            )
+        }
     }
 
     private var header: some View {
@@ -140,6 +175,145 @@ struct ExplanationView: View {
     }
 
     private func explanationContent(_ value: Explanation) -> some View {
+        // 纯文本回退：模型没返回 JSON 时把原始文本展示出来。
+        if !value.textFallback.isEmpty && value.passageSummary.isEmpty && value.definition.isEmpty && value.oneLine == String(value.textFallback.prefix(80)) {
+            return AnyView(
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionLabel("模型原始回复")
+                        Text(value.textFallback)
+                            .font(.system(size: 13))
+                            .lineSpacing(4)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("模型未返回结构化 JSON，已退化为纯文本展示。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(TermLensTheme.secondaryInk)
+                    }
+                    .padding(18)
+                }
+            )
+        }
+
+        switch value.mode {
+        case .passage:
+            return AnyView(passageContent(value))
+        case .term:
+            return AnyView(termContent(value))
+        }
+    }
+
+    private func passageContent(_ value: Explanation) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !value.passageSummary.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionLabel("整段分析")
+                        Text(value.passageSummary)
+                            .font(.system(size: 13))
+                            .lineSpacing(4)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if !value.termBreakdown.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        sectionLabel("术语拆解（\(value.termBreakdown.count)）")
+                        VStack(spacing: 6) {
+                            ForEach(Array(value.termBreakdown.enumerated()), id: \.element.id) { index, entry in
+                                termBreakdownRow(index: index, entry: entry)
+                            }
+                        }
+                    }
+                }
+
+                if !value.relatedConcepts.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        sectionLabel("可继续深挖")
+                        FlowLayout(spacing: 6) {
+                            ForEach(value.relatedConcepts, id: \.self) { concept in
+                                Button {
+                                    onRelatedConcept(concept)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(concept)
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.system(size: 8, weight: .bold))
+                                    }
+                                    .font(.system(size: 11, weight: .medium))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(TermLensTheme.accentSoft)
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .help("在新窗口解释“\(concept)”")
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(18)
+        }
+    }
+
+    private func termBreakdownRow(index: Int, entry: TermEntry) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(entry.term)
+                            .font(.system(size: 12, weight: .semibold))
+                        if !entry.translated.isEmpty && entry.translated != entry.term {
+                            Text(entry.translated)
+                                .font(.system(size: 11))
+                                .foregroundStyle(TermLensTheme.accent)
+                        }
+                    }
+                    if !entry.gloss.isEmpty {
+                        Text(entry.gloss)
+                            .font(.system(size: 11))
+                            .foregroundStyle(TermLensTheme.secondaryInk)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                if entry.isLoadingDetail {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                } else {
+                    Button {
+                        session.loadDetail(for: index)
+                    } label: {
+                        Image(systemName: entry.isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(TermLensTheme.secondaryInk)
+                    .accessibilityLabel(entry.isExpanded ? "收起深入分析" : "展开深入分析")
+                }
+            }
+            if entry.isExpanded, !entry.detail.isEmpty {
+                Text(entry.detail)
+                    .font(.system(size: 11))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TermLensTheme.canvas)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private func termContent(_ value: Explanation) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(value.oneLine)
@@ -204,9 +378,29 @@ struct ExplanationView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             saveStatus
             Spacer()
+            if session.canSavePassage {
+                Button {
+                    onSavePassage?()
+                } label: {
+                    Image(systemName: passageSaveIcon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(passageSaveForeground)
+                .background(TermLensTheme.canvas)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(TermLensTheme.hairline, lineWidth: 1)
+                )
+                .disabled(!canConfirmPassage)
+                .accessibilityLabel(passageSaveAccessibilityLabel)
+                .help("把整段原文保存为笔记（可新建或并入已有笔记）")
+            }
             Button {
                 session.save()
             } label: {
@@ -225,6 +419,26 @@ struct ExplanationView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(TermLensTheme.canvas)
+    }
+
+    private var passageSaveIcon: String {
+        if case .saved = session.passageSaveState { return "checkmark" }
+        return "square.and.arrow.down.on.square"
+    }
+
+    private var passageSaveForeground: Color {
+        if case .saved = session.passageSaveState { return TermLensTheme.accent }
+        return TermLensTheme.secondaryInk
+    }
+
+    private var canConfirmPassage: Bool {
+        if case .saving = session.passageSaveState { return false }
+        return true
+    }
+
+    private var passageSaveAccessibilityLabel: String {
+        if case .saved(let message) = session.passageSaveState { return message }
+        return "将整段文字保存为笔记"
     }
 
     @ViewBuilder

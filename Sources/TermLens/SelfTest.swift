@@ -55,12 +55,123 @@ enum SelfTest {
         try expect(object["title"] == "ARR", "JSON content")
         let partial = ExplanationClient.partialExplanation(
             from: "{\"title\":\"FAU 光纤阵列\",\"oneLine\":\"精密光纤耦合部件\",\"definition\":\"",
+            mode: .term,
             fallbackTitle: "FAU"
         )
         try expect(partial?.title == "FAU 光纤阵列", "streamed title parsing")
         try expect(partial?.oneLine == "精密光纤耦合部件", "streamed first-visible content")
         try testLocalKnowledgeRetrieval()
         try testObsidianSave()
+        try testEnglishDetection()
+        try testModeDetection()
+        try testPassageSave()
+    }
+
+    private static func testEnglishDetection() throws {
+        try expect(
+            ExplanationClient.isMostlyEnglish("Machine learning models") == true,
+            "english detection: pure english"
+        )
+        try expect(
+            ExplanationClient.isMostlyEnglish("机器学习模型") == false,
+            "english detection: pure chinese"
+        )
+        // 混合：拉丁字母占比应低于 0.6（中文为主）。
+        try expect(
+            ExplanationClient.isMostlyEnglish("LSTM 是一种 RNN，用于处理序列数据") == false,
+            "english detection: mixed chinese-dominant"
+        )
+        try expect(
+            ExplanationClient.isMostlyEnglish("The LSTM is a recurrent neural network") == true,
+            "english detection: english sentence with acronym"
+        )
+    }
+
+    private static func testModeDetection() throws {
+        try expect(
+            ExplanationClient.detectMode(text: "FAU") == .term,
+            "mode detection: short term"
+        )
+        try expect(
+            ExplanationClient.detectMode(text: "Recursive Neural Network") == .term,
+            "mode detection: phrase below 40 chars"
+        )
+        // 长文本：字符数 >= 40。
+        let longChinese = String(repeating: "硅光模块中的光纤阵列用于精密耦合。", count: 4)
+        try expect(
+            ExplanationClient.detectMode(text: longChinese) == .passage,
+            "mode detection: long chinese passage"
+        )
+        // 长文本：词数 >= 15（即使字符数 < 40）。
+        let fifteenWords = (0..<15).map { "word\($0)" }.joined(separator: " ")
+        try expect(
+            ExplanationClient.detectMode(text: fifteenWords) == .passage,
+            "mode detection: 15 words triggers passage"
+        )
+    }
+
+    private static func testPassageSave() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // 预先放一篇已有笔记，验证 findSimilarNotes 能命中、savePassage 能追加。
+        try "---\ntitle: 光纤阵列\ntags: [光学]\n---\n# 光纤阵列\n\nFAU 用于硅光耦合。".write(
+            to: root.appendingPathComponent("光纤阵列.md"), atomically: true, encoding: .utf8
+        )
+
+        let passage = "光纤阵列（FAU）是硅光模块中用于精密耦合的关键部件，其制造工艺涉及高精度切割与对位。"
+        let candidates = ObsidianStore.findSimilarNotes(
+            for: passage,
+            knowledge: [],
+            vaultPath: root.path
+        )
+        try expect(
+            candidates.contains(where: { $0.title == "光纤阵列" }),
+            "passage save: similar note discovery"
+        )
+
+        // 1) 新建独立笔记。
+        let created = try ObsidianStore.savePassage(
+            text: passage,
+            passageSummary: "讲的是光纤阵列的作用与工艺。",
+            translation: "",
+            termBreakdown: [
+                TermEntry(term: "FAU", translated: "光纤阵列单元", gloss: "Fiber Array Unit")
+            ],
+            into: nil,
+            vaultPath: root.path,
+            notesRoot: "TermLens"
+        )
+        guard case .created(let createdURL, _) = created else {
+            throw SelfTestError.failed("passage save: new note creation")
+        }
+        try expect(
+            createdURL.path.contains("TermLens/笔记/"),
+            "passage save: new note location"
+        )
+        let newContent = try String(contentsOf: createdURL, encoding: .utf8)
+        try expect(newContent.contains("## TermLens 摘录"), "passage save: new note header")
+        try expect(newContent.contains("Fiber Array Unit"), "passage save: term breakdown persisted")
+        try expect(newContent.contains(passage), "passage save: original text persisted")
+
+        // 2) 追加到已有笔记。
+        let existing = candidates.first { $0.title == "光纤阵列" }!
+        let appended = try ObsidianStore.savePassage(
+            text: passage,
+            passageSummary: "第二次保存：再次摘录。",
+            translation: "",
+            termBreakdown: [],
+            into: existing,
+            vaultPath: root.path,
+            notesRoot: "TermLens"
+        )
+        guard case .alreadyExists(let appendedNote) = appended else {
+            throw SelfTestError.failed("passage save: append returns alreadyExists")
+        }
+        try expect(appendedNote.url == existing.url, "passage save: appended to same url")
+        let appendedContent = try String(contentsOf: existing.url, encoding: .utf8)
+        try expect(appendedContent.contains("FAU 用于硅光耦合"), "passage save: original content retained")
+        try expect(appendedContent.contains("第二次保存"), "passage save: new excerpt appended")
     }
 
     private static func testLocalKnowledgeRetrieval() throws {
