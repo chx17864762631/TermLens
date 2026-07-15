@@ -95,6 +95,130 @@ struct Explanation: Codable, Equatable {
         }
         return sections.joined(separator: "\n\n")
     }
+
+    // MARK: - 容错解码
+    //
+    // 不用 Swift 自动合成的 Codable：合成版要求 JSON 必须包含所有 key 且类型严格匹配，
+    // 一旦模型漏掉某个字段（如 term 模式不返回 translation）、把数组写成 null、或返回
+    // 不一致的类型，整个 decode 就会抛错并退化成纯文本回退。
+    //
+    // 这里手写 init：每个字段都用 decodeIfPresent + 默认值兜底，字符串数组额外容忍
+    // null / 单字符串 / 混合类型，确保只要 JSON 里有 title/oneLine/definition 之一就能用。
+    private enum CodingKeys: String, CodingKey {
+        case title, aliases, domain, oneLine, definition, whyItMatters
+        case inContext, example, keywords, relatedConcepts
+        case translation, passageSummary, termBreakdown, textFallback
+    }
+
+    init(
+        title: String,
+        aliases: [String],
+        domain: String,
+        oneLine: String,
+        definition: String,
+        whyItMatters: String,
+        inContext: String,
+        example: String,
+        keywords: [String],
+        relatedConcepts: [String],
+        translation: String = "",
+        passageSummary: String = "",
+        termBreakdown: [TermEntry] = [],
+        textFallback: String = ""
+    ) {
+        self.title = title
+        self.aliases = aliases
+        self.domain = domain
+        self.oneLine = oneLine
+        self.definition = definition
+        self.whyItMatters = whyItMatters
+        self.inContext = inContext
+        self.example = example
+        self.keywords = keywords
+        self.relatedConcepts = relatedConcepts
+        self.translation = translation
+        self.passageSummary = passageSummary
+        self.termBreakdown = termBreakdown
+        self.textFallback = textFallback
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        domain = try c.decodeIfPresent(String.self, forKey: .domain) ?? ""
+        oneLine = try c.decodeIfPresent(String.self, forKey: .oneLine) ?? ""
+        definition = try c.decodeIfPresent(String.self, forKey: .definition) ?? ""
+        whyItMatters = try c.decodeIfPresent(String.self, forKey: .whyItMatters) ?? ""
+        inContext = try c.decodeIfPresent(String.self, forKey: .inContext) ?? ""
+        example = try c.decodeIfPresent(String.self, forKey: .example) ?? ""
+        translation = try c.decodeIfPresent(String.self, forKey: .translation) ?? ""
+        passageSummary = try c.decodeIfPresent(String.self, forKey: .passageSummary) ?? ""
+        textFallback = try c.decodeIfPresent(String.self, forKey: .textFallback) ?? ""
+
+        aliases = Self.decodeStringArray(in: c, forKey: .aliases)
+        keywords = Self.decodeStringArray(in: c, forKey: .keywords)
+        relatedConcepts = Self.decodeStringArray(in: c, forKey: .relatedConcepts)
+
+        // termBreakdown 容错：null / 缺失 / 单对象 / 数组 都要兜住。
+        termBreakdown = []
+        if c.contains(.termBreakdown) {
+            if var arrayContainer = try? c.nestedUnkeyedContainer(forKey: .termBreakdown) {
+                while !arrayContainer.isAtEnd {
+                    if let entry = try? arrayContainer.decode(TermEntry.self) {
+                        termBreakdown.append(entry)
+                    }
+                }
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(aliases, forKey: .aliases)
+        try c.encode(domain, forKey: .domain)
+        try c.encode(oneLine, forKey: .oneLine)
+        try c.encode(definition, forKey: .definition)
+        try c.encode(whyItMatters, forKey: .whyItMatters)
+        try c.encode(inContext, forKey: .inContext)
+        try c.encode(example, forKey: .example)
+        try c.encode(keywords, forKey: .keywords)
+        try c.encode(relatedConcepts, forKey: .relatedConcepts)
+        try c.encode(translation, forKey: .translation)
+        try c.encode(passageSummary, forKey: .passageSummary)
+        try c.encode(termBreakdown, forKey: .termBreakdown)
+        try c.encode(textFallback, forKey: .textFallback)
+    }
+
+    /// 容错解码字符串数组：容忍 null、单字符串、数字、对象数组里的字段。
+    private static func decodeStringArray(in container: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> [String] {
+        guard container.contains(key) else { return [] }
+        // 先试标准数组。
+        if let array = try? container.decode([String].self, forKey: key) {
+            return array.filter { !$0.isEmpty }
+        }
+        // 容忍 null：直接返回空。
+        if (try? container.decodeNil(forKey: key)) == true {
+            return []
+        }
+        // 容忍单字符串/数字：包成单元素数组。
+        if let single = try? container.decode(String.self, forKey: key), !single.isEmpty {
+            return [single]
+        }
+        // 容忍任意类型数组：把每个元素强转字符串。
+        if var unkeyed = try? container.nestedUnkeyedContainer(forKey: key) {
+            var result: [String] = []
+            while !unkeyed.isAtEnd {
+                if let s = try? unkeyed.decode(String.self), !s.isEmpty {
+                    result.append(s)
+                } else if let n = try? unkeyed.decode(Double.self) {
+                    result.append(String(n))
+                }
+            }
+            return result
+        }
+        return []
+    }
 }
 
 /// 长文本拆解出的单个术语条目。
@@ -110,6 +234,33 @@ struct TermEntry: Codable, Equatable, Identifiable {
     var isLoadingDetail: Bool = false
 
     var id: String { term }
+
+    private enum CodingKeys: String, CodingKey {
+        case term, translated, gloss, detail
+    }
+
+    init(term: String, translated: String = "", gloss: String = "", detail: String = "") {
+        self.term = term
+        self.translated = translated
+        self.gloss = gloss
+        self.detail = detail
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        term = try c.decodeIfPresent(String.self, forKey: .term) ?? ""
+        translated = try c.decodeIfPresent(String.self, forKey: .translated) ?? ""
+        gloss = try c.decodeIfPresent(String.self, forKey: .gloss) ?? ""
+        detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(term, forKey: .term)
+        try c.encode(translated, forKey: .translated)
+        try c.encode(gloss, forKey: .gloss)
+        try c.encode(detail, forKey: .detail)
+    }
 }
 
 /// 解释模式：单术语/短语 或 长文本。

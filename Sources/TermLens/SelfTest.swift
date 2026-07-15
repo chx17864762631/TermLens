@@ -89,6 +89,63 @@ enum SelfTest {
         try testEnglishDetection()
         try testModeDetection()
         try testPassageSave()
+        try testTolerantDecoding()
+    }
+
+    /// 验证 Explanation/TermEntry 的容错解码：
+    /// 模型漏字段、返回 null、类型不符都不应导致退化纯文本。
+    private static func testTolerantDecoding() throws {
+        // 1. term 模式只返回核心字段（漏掉 translation/aliases 等所有可选字段）。
+        let minimal = "{\"title\":\"FAU\",\"oneLine\":\"光纤阵列\",\"definition\":\"硅光耦合部件\"}"
+        guard let minimalData = minimal.data(using: .utf8),
+              let minimalResult = try? JSONDecoder().decode(Explanation.self, from: minimalData) else {
+            throw SelfTestError.failed("tolerant decode: minimal json failed")
+        }
+        try expect(minimalResult.title == "FAU", "tolerant decode: minimal title")
+        try expect(minimalResult.translation == "", "tolerant decode: missing translation defaults to empty")
+        try expect(minimalResult.aliases == [], "tolerant decode: missing aliases defaults to empty array")
+
+        // 2. 模型把数组写成 null。
+        let nullArrays = "{\"title\":\"MRR\",\"aliases\":null,\"keywords\":null,\"relatedConcepts\":null,\"oneLine\":\"月度经常性收入\"}"
+        guard let nullData = nullArrays.data(using: .utf8),
+              let nullResult = try? JSONDecoder().decode(Explanation.self, from: nullData) else {
+            throw SelfTestError.failed("tolerant decode: null arrays failed")
+        }
+        try expect(nullResult.title == "MRR", "tolerant decode: null arrays title")
+        try expect(nullResult.aliases == [], "tolerant decode: null aliases -> empty")
+        try expect(nullResult.keywords == [], "tolerant decode: null keywords -> empty")
+
+        // 3. passage 模式：termBreakdown 里某条术语漏掉 translated 字段。
+        let passage = """
+        {"title":"硅光","passageSummary":"讲硅光集成。","translation":"","termBreakdown":[
+          {"term":"PIC","translated":"光子集成电路","gloss":"把光学器件集成在芯片上"},
+          {"term":"CWDM","gloss":"粗波分复用"}
+        ]}
+        """
+        guard let passageData = passage.data(using: .utf8),
+              let passageResult = try? JSONDecoder().decode(Explanation.self, from: passageData) else {
+            throw SelfTestError.failed("tolerant decode: passage with partial term failed")
+        }
+        try expect(passageResult.mode == .passage, "tolerant decode: passage mode detected")
+        try expect(passageResult.termBreakdown.count == 2, "tolerant decode: termBreakdown count")
+        try expect(passageResult.termBreakdown[1].translated == "", "tolerant decode: term missing translated defaults to empty")
+        try expect(passageResult.termBreakdown[1].gloss == "粗波分复用", "tolerant decode: term gloss preserved")
+
+        // 4. termBreakdown 整体为 null。
+        let nullBreakdown = "{\"title\":\"X\",\"oneLine\":\"y\",\"termBreakdown\":null}"
+        guard let nbData = nullBreakdown.data(using: .utf8),
+              let nbResult = try? JSONDecoder().decode(Explanation.self, from: nbData) else {
+            throw SelfTestError.failed("tolerant decode: null termBreakdown failed")
+        }
+        try expect(nbResult.termBreakdown == [], "tolerant decode: null termBreakdown -> empty")
+
+        // 5. 模型返回的 relatedConcepts 是单字符串而非数组。
+        let singleStringArray = "{\"title\":\"X\",\"oneLine\":\"y\",\"relatedConcepts\":\"单片概念\"}"
+        guard let ssData = singleStringArray.data(using: .utf8),
+              let ssResult = try? JSONDecoder().decode(Explanation.self, from: ssData) else {
+            throw SelfTestError.failed("tolerant decode: single-string array failed")
+        }
+        try expect(ssResult.relatedConcepts == ["单片概念"], "tolerant decode: single string treated as one-element array")
     }
 
     private static func testEnglishDetection() throws {
