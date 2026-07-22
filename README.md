@@ -1,6 +1,6 @@
 # TermLens（术镜）
 
-一个标准 Dock 应用形态、同时支持菜单栏后台驻留的 macOS 原生术语解释工具。选中文字后，光标附近会出现一枚小型索引签；把鼠标移上去即可调用大语言模型解释。解释可以保存进 Obsidian，并在写入前检查已有标题、别名和缩写，避免创建重复词条。
+一个支持 macOS 与 Windows 的桌面术语解释工具。选中文字后，光标附近会出现解释入口或解释窗；它可调用大语言模型进行术语解释、翻译或长文本拆解。macOS 版还可保存进 Obsidian，并在写入前检查已有标题、别名和缩写，避免创建重复词条。
 
 ## 当前 MVP
 
@@ -38,7 +38,20 @@ cd /Users/mac/Desktop/开发/TermLens
 
 脚本会在 `release/` 生成对应架构的 `.dmg`、`.pkg` 和 SHA-256 校验文件。支持 `arm64`（Apple Silicon）和 `x86_64`（Intel）。当前构建使用本机 ad-hoc 签名，未经过 Apple Developer ID 公证；接收方首次打开可能需要在“系统设置 → 隐私与安全性”中确认打开。
 
-需要单独验证去重、分类、双链与响应解析时，可运行：
+## Windows（实验性原生版）
+
+Windows 10/11 版位于 [`windows/TermLens.Windows`](windows/TermLens.Windows)，采用 .NET 8 WPF。它具备通知区域后台驻留、跨应用拖选读取、光标旁解释窗，以及术语解释、英文翻译与长文本分析。
+
+在 Windows 安装 .NET 8 SDK 后运行：
+
+```powershell
+cd windows/TermLens.Windows
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false
+```
+
+Windows MVP 暂未实现 macOS 版的 Accessibility 上下文采集、本地 Obsidian RAG/保存/去重、相关概念子卡片与流式首段显示；详情见 [`windows/README.md`](windows/README.md)。
+
+需要单独验证 macOS 去重、分类、双链与响应解析时，可运行：
 
 ```bash
 /Applications/TermLens.app/Contents/MacOS/TermLens --self-test
