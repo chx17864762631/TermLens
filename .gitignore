@@ -8,3 +8,5 @@ tmp/
 DerivedData/
 .swiftpm/
 AppBundle/AppIcon.iconset/
+windows/**/bin/
+windows/**/obj/

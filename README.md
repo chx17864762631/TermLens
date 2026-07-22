@@ -1,6 +1,6 @@
 # TermLens（术镜）
 
-一个标准 Dock 应用形态、同时支持菜单栏后台驻留的 macOS 原生术语解释工具。选中文字后，光标附近会出现一枚小型索引签；把鼠标移上去即可调用大语言模型解释。解释可以保存进 Obsidian，并在写入前检查已有标题、别名和缩写，避免创建重复词条。
+一个支持 macOS 与 Windows 的桌面术语解释工具。选中文字后，光标附近会出现解释入口或解释窗；它可调用大语言模型进行术语解释、翻译或长文本拆解。TermLens 不预设行业词典：无论你关注半导体、法律、AI、生物医药或其他领域，都可以通过当下语境和自己的知识库逐渐形成更贴合个人阅读习惯的解释。macOS 版还可保存进 Obsidian，并在写入前检查已有标题、别名和缩写，避免创建重复词条。
 
 ## 当前 MVP
 
@@ -20,6 +20,30 @@
 - 保存前扫描 Markdown frontmatter 中的 `title`、`alias`、`aliases`；匹配时阻止重复写入。
 - 只为知识库中真实存在的相关概念添加 Obsidian 双链。
 
+## 不限领域：让解释逐渐贴近你
+
+TermLens 的第一原则是**当前选区的上下文优先**，而不是把缩写机械地映射到某个通用释义。因此同一个词在不同材料中可以被识别为不同含义：
+
+- 半导体/光通信阅读中，`FAU` 可结合 `MPO`、`NPO` 等邻近词判断为光纤阵列单元；
+- 法律材料中，同一术语会优先按法条、裁判文书和交易文本的语境解释；
+- AI、医疗、生物医药或其他新领域，则以文章上下游、同段概念与用户已有笔记为准。
+
+模型负责通用理解；个人知识库负责提供你的术语口径、项目背景、常看公司/机构、常用缩写和已有结论。没有知识库也能直接使用，知识库是增强项，不是前置条件。
+
+## 从零建立个人知识库（推荐但非必需）
+
+建议使用 Obsidian 新建一个空 Vault，并在 TermLens 设置中选择该 Vault 根目录。无需先整理大量资料：先正常阅读，遇到真正有价值的术语或段落时再点击保存，TermLens 会在 `TermLens/领域/词条.md` 下逐步沉淀内容。
+
+一个轻量且足够有效的起步方法：
+
+1. 建立一个空 Vault，例如“我的研究库”；不必预先设计复杂目录。
+2. 从最常阅读的 20–50 个概念开始保存，如公司、技术路线、法规、药物靶点、模型名或方法论。
+3. 为已有笔记保留清晰标题和别名；TermLens 会利用这些信息做去重和关联。
+4. 对特别重要的笔记补充一两句“我的判断/使用场景”，而不仅是资料摘录。这会使后续检索更贴近个人偏好。
+5. 定期审阅新生成的笔记；工具会保守地避免明显重复，但不应替代你的专业判断。
+
+完整的按领域起步模板、日常使用流程和隐私建议见 [个人知识库与使用指南](docs/knowledge-base-guide.zh-CN.md)。
+
 ## 构建与运行
 
 ```bash
@@ -38,7 +62,20 @@ cd /Users/mac/Desktop/开发/TermLens
 
 脚本会在 `release/` 生成对应架构的 `.dmg`、`.pkg` 和 SHA-256 校验文件。支持 `arm64`（Apple Silicon）和 `x86_64`（Intel）。当前构建使用本机 ad-hoc 签名，未经过 Apple Developer ID 公证；接收方首次打开可能需要在“系统设置 → 隐私与安全性”中确认打开。
 
-需要单独验证去重、分类、双链与响应解析时，可运行：
+## Windows（实验性原生版）
+
+Windows 10/11 版位于 [`windows/TermLens.Windows`](windows/TermLens.Windows)，采用 .NET 8 WPF。它具备通知区域后台驻留、跨应用拖选读取、光标旁解释窗，以及术语解释、英文翻译与长文本分析。
+
+在 Windows 安装 .NET 8 SDK 后运行：
+
+```powershell
+cd windows/TermLens.Windows
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false
+```
+
+Windows MVP 暂未实现 macOS 版的 Accessibility 上下文采集、本地 Obsidian RAG/保存/去重、相关概念子卡片与流式首段显示；详情见 [`windows/README.md`](windows/README.md)。
+
+需要单独验证 macOS 去重、分类、双链与响应解析时，可运行：
 
 ```bash
 /Applications/TermLens.app/Contents/MacOS/TermLens --self-test
@@ -51,9 +88,13 @@ cd /Users/mac/Desktop/开发/TermLens
 3. 选择 Obsidian Vault 根目录。
 4. 关闭设置窗口；TermLens 会继续在菜单栏后台运行。
 
+建议的日常用法：短词用来获得快速解释，英文选区可获取译文，长段落可获得结构拆解；只把未来会复用的内容保存进知识库。这样既能保持阅读节奏，也能让知识库随着实际工作自然成长。
+
 ## Provider 示例
 
 Base URL 应指向服务的 OpenAI-compatible API 根路径，TermLens 会自动补全 `/chat/completions`。本地 Ollama 等不需要鉴权的服务可以留空 API Key。
+
+> 安全提示：不要把 API Key 粘贴进 Issue、截图、文档或提交记录。macOS 版将 Key 保存到系统钥匙串；Windows MVP 的本地存储方案见 Windows 文档，正式生产使用前应改为 Credential Manager/DPAPI。
 
 ## 已知边界
 

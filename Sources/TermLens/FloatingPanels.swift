@@ -40,6 +40,7 @@ final class BadgePanelController {
 final class ExplanationPanelController {
     private let panel: InteractiveExplanationPanel
     private let session: ExplanationSession
+    private var savePassageController: SavePassagePanelController?
     var onRelatedConcept: ((String) -> Void)?
     var onClose: (() -> Void)?
 
@@ -47,6 +48,8 @@ final class ExplanationPanelController {
 
     init(session: ExplanationSession) {
         self.session = session
+        let savePassageController = SavePassagePanelController(session: session)
+        self.savePassageController = savePassageController
         panel = InteractiveExplanationPanel(
             contentRect: NSRect(x: 0, y: 0, width: 430, height: 500),
             styleMask: [.borderless],
@@ -66,6 +69,17 @@ final class ExplanationPanelController {
             },
             onRelatedConcept: { [weak self] concept in
                 self?.onRelatedConcept?(concept)
+            },
+            onSavePassage: { [weak self] in
+                guard let self else { return }
+                self.session.prepareSavePassage()
+                // 弹窗显示由 SwiftUI 监听 showingSavePassageSheet 驱动；
+                // 但因为 ExplanationView 在 NSHostingView 中且 panel 非 main window，
+                // sheet 行为不稳定，所以这里用独立 panel 承载。
+                // 为避免竞态（候选还在检索），延后到下一 runloop 再展示。
+                DispatchQueue.main.async {
+                    self.savePassageController?.show(anchorFrame: self.panel.frame)
+                }
             }
         ))
     }
@@ -82,6 +96,7 @@ final class ExplanationPanelController {
 
     func close(notify: Bool = true) {
         panel.orderOut(nil)
+        savePassageController?.close(notify: false)
         if notify { onClose?() }
     }
 

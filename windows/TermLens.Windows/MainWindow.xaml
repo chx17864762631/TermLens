@@ -1,0 +1,12 @@
+<Window x:Class="TermLens.Windows.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="TermLens" Height="470" Width="700" MinHeight="470" MinWidth="700">
+  <Grid Margin="28"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel><TextBlock Text="TermLens · 术语解释器" FontSize="25" FontWeight="SemiBold"/><TextBlock Margin="0,8,0,18" Foreground="#666" Text="选中术语或段落后松开鼠标：解释、翻译与长文本拆解会出现在光标旁。关闭本窗口后，应用继续驻留在通知区域。" TextWrapping="Wrap"/></StackPanel>
+    <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <TextBlock Text="Provider 名称" VerticalAlignment="Center"/><TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+      <TextBlock Grid.Row="1" Text="Base URL" VerticalAlignment="Center"/><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BaseUrl, UpdateSourceTrigger=PropertyChanged}"/>
+      <TextBlock Grid.Row="2" Text="模型 ID" VerticalAlignment="Center"/><TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"/>
+      <TextBlock Grid.Row="3" Text="API Key" VerticalAlignment="Center"/><PasswordBox x:Name="ApiKeyBox" Grid.Row="3" Grid.Column="1" PasswordChanged="ApiKeyChanged"/>
+    </Grid>
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,22,0,0"><Button Width="120" Height="32" Click="Save_Click">保存配置</Button><TextBlock x:Name="Status" Margin="14,7,0,0" Foreground="#26754A"/></StackPanel>
+  </Grid>
+</Window>
