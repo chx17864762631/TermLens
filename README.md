@@ -1,107 +1,157 @@
 # TermLens（术镜）
 
-一个支持 macOS 与 Windows 的桌面术语解释工具。选中文字后，光标附近会出现解释入口或解释窗；它可调用大语言模型进行术语解释、翻译或长文本拆解。TermLens 不预设行业词典：无论你关注半导体、法律、AI、生物医药或其他领域，都可以通过当下语境和自己的知识库逐渐形成更贴合个人阅读习惯的解释。macOS 版还可保存进 Obsidian，并在写入前检查已有标题、别名和缩写，避免创建重复词条。
+> 选中即懂，随处可查 —— 一个跨平台的桌面术语解释工具。
 
-## 当前 MVP
+**TermLens（术镜）** 在你选中文字后，光标附近会弹出解释卡片，调用大语言模型即时解释术语、翻译英文或拆解长文本。不预设行业词典：无论你关注半导体、法律、AI、生物医药还是其他领域，它都能结合当前语境给出贴合阅读场景的解释。
 
-- 启动时显示 Dock 图标和主窗口；关闭主窗口后继续在菜单栏后台运行。
-- 点击 Dock 图标或菜单栏中的“打开主窗口”可以随时恢复主窗口。
-- 通过 macOS 辅助功能读取任意应用中的选中文字与附近上下文。
-- 当焦点控件不提供全文时，会从鼠标所在的 Accessibility 元素、父级与附近文本节点补取段落语境。
-- 鼠标选词后显示悬浮入口；悬停后打开解释卡片。
-- 仅拖选、双击/三击选词和 Shift 扩选会触发；普通单击只清除旧悬浮入口。
-- 支持添加多个 OpenAI-compatible Provider，自定义 Base URL 和模型 ID。
-- API Key 只存入 macOS 钥匙串。
-- Obsidian 知识库会在后台建立本地稀疏向量索引；冷启动时优先用文件名/词条名快速命中，不阻塞模型请求。
-- DeepSeek 官方 API 默认关闭思考模式并使用流式返回；首段生成后立即展示，完整结果继续补齐。
-- 相同词语与语境会命中内存缓存，重复查询无需再次等待模型。
-- 解释正文支持拖选复制，标题栏可一键复制全文；相关概念可点击并在相邻新卡片中继续解释。
-- 解释按领域写入 `Vault/TermLens/领域/词条.md`，目录可配置。
-- 保存前扫描 Markdown frontmatter 中的 `title`、`alias`、`aliases`；匹配时阻止重复写入。
-- 只为知识库中真实存在的相关概念添加 Obsidian 双链。
+支持 **macOS** 与 **Windows**。可接入 Obsidian 知识库，在解释时检索已有笔记，并将有价值的概念保存进 Vault。
 
-## 不限领域：让解释逐渐贴近你
+---
 
-TermLens 的第一原则是**当前选区的上下文优先**，而不是把缩写机械地映射到某个通用释义。因此同一个词在不同材料中可以被识别为不同含义：
+## 功能展示
 
-- 半导体/光通信阅读中，`FAU` 可结合 `MPO`、`NPO` 等邻近词判断为光纤阵列单元；
-- 法律材料中，同一术语会优先按法条、裁判文书和交易文本的语境解释；
-- AI、医疗、生物医药或其他新领域，则以文章上下游、同段概念与用户已有笔记为准。
+### 取词解释
 
-模型负责通用理解；个人知识库负责提供你的术语口径、项目背景、常看公司/机构、常用缩写和已有结论。没有知识库也能直接使用，知识库是增强项，不是前置条件。
+在任何应用中选中文字，TermLens 会在光标附近弹出解释卡片，流式展示 AI 生成的结果——包含一句话释义、详细定义、为什么重要、当前语境分析和例子。
 
-## 从零建立个人知识库（推荐但非必需）
+![取词解释](Assets/取词页面.png)
 
-建议使用 Obsidian 新建一个空 Vault，并在 TermLens 设置中选择该 Vault 根目录。无需先整理大量资料：先正常阅读，遇到真正有价值的术语或段落时再点击保存，TermLens 会在 `TermLens/领域/词条.md` 下逐步沉淀内容。
+### 配置 API Provider
 
-一个轻量且足够有效的起步方法：
+支持任意 OpenAI-compatible 接口（DeepSeek、OpenAI、Ollama 等），填写 Base URL、模型 ID 和 API Key 即可使用。
 
-1. 建立一个空 Vault，例如“我的研究库”；不必预先设计复杂目录。
-2. 从最常阅读的 20–50 个概念开始保存，如公司、技术路线、法规、药物靶点、模型名或方法论。
-3. 为已有笔记保留清晰标题和别名；TermLens 会利用这些信息做去重和关联。
-4. 对特别重要的笔记补充一两句“我的判断/使用场景”，而不仅是资料摘录。这会使后续检索更贴近个人偏好。
-5. 定期审阅新生成的笔记；工具会保守地避免明显重复，但不应替代你的专业判断。
+![配置页面](Assets/配置页面.png)
 
-完整的按领域起步模板、日常使用流程和隐私建议见 [个人知识库与使用指南](docs/knowledge-base-guide.zh-CN.md)。
+### 保存到 Obsidian
 
-## 构建与运行
+解释结果可一键保存到 Obsidian Vault。TermLens 会自动按领域分类创建 Markdown 笔记，包含 YAML frontmatter（title、aliases、tags、domain），并在写入前检查重复。
+
+![保存到Obsidian](Assets/保存到obsidian功能.png)
+
+保存成功后会在弹窗右下角显示状态提示：
+
+![保存成功](Assets/保存到obsidian功能2.png)
+
+### Obsidian 知识库集成
+
+TermLens 在调用 AI 的同时会检索本地 Obsidian Vault 中的相关笔记，将匹配的知识片段注入提示词，让解释更贴合你的个人术语口径和已有结论。
+
+知识库按 `Vault/TermLens/领域/词条.md` 组织，自动生成双链关联：
+
+![Obsidian仓库](Assets/obsidian仓库.png)
+
+![Obsidian词条](Assets/obsidian仓库中的词条.png)
+
+---
+
+## 核心特性
+
+| 特性 | 说明 |
+|------|------|
+| **跨应用取词** | macOS 通过 Accessibility API 读取选中文字与上下文；Windows 通过 UI Automation + 剪贴板回退方案 |
+| **流式解释** | 首段生成后立即展示，无需等待完整结果 |
+| **多模式** | 短词→术语解释，英文→翻译，长段落→结构拆解 |
+| **相关概念点击** | 解释中的相关概念可直接点击，在相邻新卡片中继续解释 |
+| **内存缓存** | 相同词语与语境命中缓存，重复查询无需等待 |
+| **多 Provider** | 支持 DeepSeek、OpenAI、Ollama 等任意 OpenAI-compatible 接口 |
+| **Obsidian 集成** | 检索本地知识库 + 保存笔记（自动去重、YAML frontmatter、双链） |
+| **流式响应修复** | 当 LLM 因 max_tokens 截断 JSON 时，自动修复不完整结构 |
+| **微信公众号适配** | 自动检测并过滤微信复制时夹带的文章链接 |
+
+---
+
+## 下载与安装
+
+### macOS
+
+从 [Releases](https://github.com/DWLng/TermLens/releases) 下载最新 `.dmg` 文件，拖入 Applications 文件夹即可。
+
+首次打开需要在「系统设置 → 隐私与安全性」中授予辅助功能权限。
+
+### Windows
+
+从 [Releases](https://github.com/DWLng/TermLens/releases) 下载最新 `TermLens.Windows.zip`，解压后运行 `TermLens.Windows.exe`。
+
+程序启动后在通知区域常驻后台，选中文字即可触发解释。
+
+---
+
+## 构建
+
+### macOS
 
 ```bash
-cd /Users/mac/Desktop/开发/TermLens
+cd TermLens
 ./scripts/build-app.sh
 open /Applications/TermLens.app
 ```
 
-## 打包分享
+打包发布：
 
 ```bash
-cd /Users/mac/Desktop/开发/TermLens
-./scripts/package-release.sh arm64
-./scripts/package-release.sh x86_64
+./scripts/package-release.sh arm64   # Apple Silicon
+./scripts/package-release.sh x86_64  # Intel
 ```
 
-脚本会在 `release/` 生成对应架构的 `.dmg`、`.pkg` 和 SHA-256 校验文件。支持 `arm64`（Apple Silicon）和 `x86_64`（Intel）。当前构建使用本机 ad-hoc 签名，未经过 Apple Developer ID 公证；接收方首次打开可能需要在“系统设置 → 隐私与安全性”中确认打开。
+### Windows
 
-## Windows（实验性原生版）
-
-Windows 10/11 版位于 [`windows/TermLens.Windows`](windows/TermLens.Windows)，采用 .NET 8 WPF。它具备通知区域后台驻留、跨应用拖选读取、光标旁解释窗，以及术语解释、英文翻译与长文本分析。
-
-在 Windows 安装 .NET 8 SDK 后运行：
+需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)。
 
 ```powershell
 cd windows/TermLens.Windows
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false
 ```
 
-Windows MVP 暂未实现 macOS 版的 Accessibility 上下文采集、本地 Obsidian RAG/保存/去重、相关概念子卡片与流式首段显示；详情见 [`windows/README.md`](windows/README.md)。
+生成的 `publish/TermLens.Windows.exe` 可直接运行。
 
-需要单独验证 macOS 去重、分类、双链与响应解析时，可运行：
+---
 
-```bash
-/Applications/TermLens.app/Contents/MacOS/TermLens --self-test
-```
+## 配置指南
 
-首次运行会打开设置并请求“辅助功能”权限。请在设置中：
+### 1. 设置 API
 
-1. 填写 Provider 的 Base URL、模型 ID 和 API Key。
-2. 点击“测试解释”，确认模型返回正常。
-3. 选择 Obsidian Vault 根目录。
-4. 关闭设置窗口；TermLens 会继续在菜单栏后台运行。
+启动后打开设置窗口，填写：
 
-建议的日常用法：短词用来获得快速解释，英文选区可获取译文，长段落可获得结构拆解；只把未来会复用的内容保存进知识库。这样既能保持阅读节奏，也能让知识库随着实际工作自然成长。
+- **Base URL**：API 地址（如 `https://api.deepseek.com/v1`）
+- **Model**：模型 ID（如 `deepseek-chat`）
+- **API Key**：你的 API 密钥
+
+点击「测试解释」确认配置正确。
+
+### 2. 接入 Obsidian（可选但推荐）
+
+在设置中选择你的 Obsidian Vault 根目录。TermLens 会在该 Vault 的 `TermLens/` 目录下按领域组织笔记。
+
+无需预先整理大量资料——先正常阅读，遇到真正有价值的术语或段落时再点击保存，知识库会随着实际工作自然成长。
+
+### 3. 日常使用
+
+- **短词**：选中术语获得快速解释
+- **英文选区**：获取译文
+- **长段落**：获得结构拆解与术语表
+- **只保存会复用的内容**：保持阅读节奏，让知识库自然沉淀
+
+---
 
 ## Provider 示例
 
-Base URL 应指向服务的 OpenAI-compatible API 根路径，TermLens 会自动补全 `/chat/completions`。本地 Ollama 等不需要鉴权的服务可以留空 API Key。
+| 服务 | Base URL | 备注 |
+|------|----------|------|
+| DeepSeek | `https://api.deepseek.com/v1` | 推荐，性价比高 |
+| OpenAI | `https://api.openai.com/v1` | GPT-4o / GPT-4o-mini |
+| Ollama（本地） | `http://localhost:11434/v1` | 无需 API Key |
+| 硅基流动 | `https://api.siliconflow.cn/v1` | 国产模型聚合 |
 
-> 安全提示：不要把 API Key 粘贴进 Issue、截图、文档或提交记录。macOS 版将 Key 保存到系统钥匙串；Windows MVP 的本地存储方案见 Windows 文档，正式生产使用前应改为 Credential Manager/DPAPI。
+---
 
-## 已知边界
+## 已知限制
 
-- 标准 Accessibility 取词失败时会自动模拟复制，并在读取后完整恢复原剪贴板。Canvas、图片和完全禁止复制的内容仍需要后续增加 OCR 兜底。
-- 当前去重是确定性的标题/别名/缩写匹配。它宁可阻止明显重复，也不会擅自改写已有笔记；语义相似词条的合并审阅会作为下一阶段功能。
-- 直接构建得到的是本机 ad-hoc 签名应用，适合开发测试。分发给其他用户前需要 Developer ID 签名、公证和稳定的 Bundle ID。
-- 本机构建使用稳定的 designated requirement；首次授权新版辅助功能权限后，后续覆盖更新不再因二进制哈希变化而自动失效。
+- Canvas、图片和完全禁止复制的区域需 OCR 兜底（计划中）
+- 去重基于标题/别名/缩写的确定性匹配，语义相似词条的合并审阅为下一阶段功能
+- Windows 版剪贴板回退方案在部分应用中可能获取不到选中文字（如 UWP 受限场景）
+- macOS 构建使用 ad-hoc 签名，分发前需要 Developer ID 公证
+
+---
 
 ## 许可证
 
